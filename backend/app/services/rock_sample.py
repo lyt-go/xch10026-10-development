@@ -19,7 +19,11 @@ class RockSampleService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """确认鉴定前钻孔须已钻进。"""
         if action == "确认鉴定":

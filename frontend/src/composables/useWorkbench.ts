@@ -8,19 +8,33 @@ import {
   runAction as applyAction,
   fetchCrossSummary,
   fetchCrossChain,
+  fetchVisaTrace,
+  fetchOldVisaTrace,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { ActionResult, EntryRow } from '@/data/types'
 
 export function useWorkbench(moduleKey: Ref<string>) {
   const meta = moduleMeta(moduleKey.value)
   const rows = ref<EntryRow[]>([])
   const total = ref(0)
   const errorMessage = ref('')
+  const lastMessage = ref('')
   const filters = ref<Record<string, string>>({})
   const filterFields = meta.fields.slice(0, 3)
   const showCreate = ref(false)
   const creating = ref(false)
   const createValues = ref<Record<string, string>>({})
+
+  // 详情面板：动作参数表单、回执与关联追溯（移交给定 / 签证 / 物探处理）。
+  const actionForms = ref<Record<string, Record<string, string>>>({})
+  const lastResult = ref<ActionResult | null>(null)
+  const visaTrace = ref<any>(null)
+  const handoverTrace = ref<any>(null)
+  const oldVisaNo = ref('')
+  const oldVisaTrace = ref<any>(null)
+
+  const createExtras = computed(() => meta.createExtras ?? [])
+  const detailActions = computed(() => meta.detailActions ?? {})
 
   const showCrossFeatures = computed(() =>
     ['borehole_record', 'stratum_layer', 'soil_sample', 'lab_test',
@@ -137,6 +151,8 @@ export function useWorkbench(moduleKey: Ref<string>) {
       const result = await createEntry(meta.key, createValues.value)
       if (!result.ok) throw new Error(result.message)
       showCreate.value = false
+      lastMessage.value = result.message
+      lastResult.value = result
       await reload()
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : '登记失败'
@@ -145,14 +161,55 @@ export function useWorkbench(moduleKey: Ref<string>) {
     }
   }
 
+  function formFor(action: string): Record<string, string> {
+    if (!actionForms.value[action]) actionForms.value[action] = {}
+    return actionForms.value[action]
+  }
+
   async function runAction(action: string, row: EntryRow) {
     errorMessage.value = ''
+    lastMessage.value = ''
     try {
-      const result = await applyAction(meta.key, Number(row.id), action)
+      const values = actionForms.value[action] ?? {}
+      const result = await applyAction(meta.key, Number(row.id), action, values)
+      // 失败也保留回执：处理被拒时要先把原签证号和剩余工作展示给现场人员。
+      lastResult.value = result
       if (!result.ok) throw new Error(result.message)
+      lastMessage.value = result.message
       await reload()
+      selectedRow.value = rows.value.find((item) => Number(item.id) === Number(row.id)) ?? row
+      await refreshTrace()
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : '操作失败'
+      await refreshTrace()
+    }
+  }
+
+  async function refreshTrace() {
+    visaTrace.value = null
+    handoverTrace.value = null
+    if (!selectedRow.value) return
+    const id = Number(selectedRow.value.id)
+    try {
+      if (meta.detailMode === 'visa' || meta.key === 'equipment_calib') {
+        visaTrace.value = await fetchVisaTrace(id)
+      } else if (meta.detailMode === 'handover') {
+        // 移交单详情走通用链路摘要 + 动作回执即可，不额外请求签证详情。
+        handoverTrace.value = lastResult.value?.detail ?? null
+      }
+    } catch {
+      // 追溯属于附加信息，读不到不影响主流程。
+    }
+  }
+
+  async function lookupOldVisa() {
+    errorMessage.value = ''
+    oldVisaTrace.value = null
+    if (!oldVisaNo.value.trim()) return
+    try {
+      oldVisaTrace.value = await fetchOldVisaTrace(oldVisaNo.value.trim())
+    } catch (error) {
+      errorMessage.value = error instanceof Error ? error.message : '旧证回查失败'
     }
   }
 
@@ -168,11 +225,15 @@ export function useWorkbench(moduleKey: Ref<string>) {
   async function rowClick(row: EntryRow) {
     selectedRow.value = row
     errorMessage.value = ''
+    lastMessage.value = ''
+    lastResult.value = null
+    oldVisaTrace.value = null
     try {
       rowCrossChain.value = await fetchCrossChain(meta.key, Number(row.id))
     } catch {
       rowCrossChain.value = null
     }
+    await refreshTrace()
   }
 
   let requestNumber = 0
@@ -204,11 +265,20 @@ export function useWorkbench(moduleKey: Ref<string>) {
     rows,
     total,
     errorMessage,
+    lastMessage,
+    lastResult,
     filters,
     filterFields,
     showCreate,
     creating,
     createValues,
+    createExtras,
+    detailActions,
+    actionForms,
+    visaTrace,
+    handoverTrace,
+    oldVisaNo,
+    oldVisaTrace,
     showCrossFeatures,
     crossSummary,
     selectedRow,
@@ -223,9 +293,12 @@ export function useWorkbench(moduleKey: Ref<string>) {
     exportRows,
     openCreate,
     submitCreate,
+    formFor,
     runAction,
     loadCrossSummary,
     rowClick,
+    lookupOldVisa,
+    refreshTrace,
     reload,
   }
 }

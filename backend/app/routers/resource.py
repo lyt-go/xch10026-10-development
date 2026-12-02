@@ -34,7 +34,94 @@ def require_service(module: str):
     return service
 
 
-# ---- 基础CRUD ----
+# ---- 固定路径端点必须先于动态 /{module} 路由注册 ----
+
+@router.get("/equipment/readiness")
+def equipment_readiness() -> dict[str, Any]:
+    """设备就绪状态。"""
+    service = EquipmentCalibService()
+    return service.check_equipment_readiness()
+
+
+@router.get("/equipment_handover/old-visa/{visa_no}")
+def old_visa_trace(visa_no: str) -> dict[str, Any]:
+    """已办结旧证回查：实际经办人、适用设备、签发簿记录。"""
+    service = require_service("equipment_handover")
+    trace = service.old_visa_trace(visa_no)
+    if trace is None:
+        raise HTTPException(status_code=404, detail=f"签证 {visa_no} 不存在")
+    register = require_service("calib_register").traces_by_visa(visa_no)
+    trace["register_traces"] = register
+    return trace
+
+
+@router.get("/equipment_calib/{entry_id}/visa-trace")
+def visa_trace(entry_id: int) -> dict[str, Any]:
+    """签证详情：生效状态、关联移交单与签发簿。"""
+    service = require_service("equipment_calib")
+    entry = service.get_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"标定记录 {entry_id} 不存在")
+    return service.visa_trace(entry)
+
+
+@router.get("/calib_register/{entry_id}/traces")
+def register_traces(entry_id: int) -> dict[str, Any]:
+    """按签发簿里的登记查同一签证的全部签发/补件记录。"""
+    service = require_service("calib_register")
+    entry = service.get_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"签发簿登记 {entry_id} 不存在")
+    return {
+        "entry": entry,
+        "traces": service.traces_by_visa(str(entry.get("签证编号") or "")),
+    }
+
+
+# ---- 跨模块增强端点（同样固定在动态路由之前）----
+
+@router.get("/cross/chain/{module}/{entry_id}")
+def cross_chain(module: str, entry_id: int) -> dict[str, Any]:
+    """全链路追溯：从指定记录追溯到顶级的完整体链路。"""
+    service = require_service(module)
+    entry = service.get_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在")
+    return service.validate_full_chain(entry)
+
+
+@router.get("/cross/summary/{module}")
+def cross_summary(
+    module: str,
+    entry_id: int | None = Query(default=None),
+) -> dict[str, Any]:
+    """模块跨模块数据汇总。"""
+    service = require_service(module)
+    return service.cross_chain_summary(entry_id)
+
+
+@router.get("/borehole/{borehole_id}/chain")
+def borehole_chain(borehole_id: str) -> dict[str, Any]:
+    """钻孔完整数据链路查询。"""
+    service = BoreholeRecordService()
+    return service.query_borehole_with_chain(borehole_id)
+
+
+@router.get("/report/{report_id}/completeness")
+def report_completeness(report_id: int) -> dict[str, Any]:
+    """报告完备度评估。"""
+    service = SurveyReportService()
+    return service.generate_report_summary(report_id)
+
+
+@router.get("/quality/audit")
+def quality_audit() -> dict[str, Any]:
+    """全模块质量审计。"""
+    service = QualityCheckService()
+    return service.audit_all_modules()
+
+
+# ---- 基础CRUD（动态 /{module} 必须最后注册）----
 
 @router.get("/{module}", response_model=PageResult[dict])
 def list_entries(
@@ -100,64 +187,31 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
 @router.post("/{module}", response_model=ActionResult)
 def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     service = require_service(module)
-    entry, missing = service.create_entry(payload.values)
-    if missing:
-        return ActionResult(ok=False, message=f"缺少必填字段：{'、'.join(missing)}")
-    return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
+    entry, errors = service.create_entry(payload.values, remark=payload.remark)
+    if errors:
+        missing = [e for e in errors if e.startswith("register_missing_")]
+        if missing:
+            fields = "、".join(e.removeprefix("register_missing_") for e in missing)
+            message = f"缺少必填字段：{fields}"
+        else:
+            message = "; ".join(errors)
+        return ActionResult(ok=False, message=message)
+    detail = service.result_detail(entry, "create", {})
+    return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry, detail=detail)
 
 
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok=entry is not None, message=message, entry=entry)
+    values = dict(payload.values or {})
+    if payload.remark:
+        values.setdefault("remark", payload.remark)
+    entry, message = service.run_action(entry_id, payload.action.strip(), values=values)
+    # 动作失败时也返回结构化待办（例如处理被拒时要回原签证号和剩余工作）。
+    detail = service.result_detail(entry, payload.action.strip(), values)
+    return ActionResult(
+        ok=entry is not None, message=message, entry=entry, detail=detail
+    )
 
 
-# ---- 跨模块增强端点 ----
-
-@router.get("/cross/chain/{module}/{entry_id}")
-def cross_chain(module: str, entry_id: int) -> dict[str, Any]:
-    """全链路追溯：从指定记录追溯到顶级的完整体链路。"""
-    service = require_service(module)
-    entry = service.get_entry(entry_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在")
-    return service.validate_full_chain(entry)
-
-
-@router.get("/cross/summary/{module}")
-def cross_summary(
-    module: str,
-    entry_id: int | None = Query(default=None),
-) -> dict[str, Any]:
-    """模块跨模块数据汇总。"""
-    service = require_service(module)
-    return service.cross_chain_summary(entry_id)
-
-
-@router.get("/borehole/{borehole_id}/chain")
-def borehole_chain(borehole_id: str) -> dict[str, Any]:
-    """钻孔完整数据链路查询。"""
-    service = BoreholeRecordService()
-    return service.query_borehole_with_chain(borehole_id)
-
-
-@router.get("/report/{report_id}/completeness")
-def report_completeness(report_id: int) -> dict[str, Any]:
-    """报告完备度评估。"""
-    service = SurveyReportService()
-    return service.generate_report_summary(report_id)
-
-
-@router.get("/equipment/readiness")
-def equipment_readiness() -> dict[str, Any]:
-    """设备就绪状态。"""
-    service = EquipmentCalibService()
-    return service.check_equipment_readiness()
-
-
-@router.get("/quality/audit")
-def quality_audit() -> dict[str, Any]:
-    """全模块质量审计。"""
-    service = QualityCheckService()
-    return service.audit_all_modules()
+# （固定路径与跨模块增强端点已在上方、动态 /{module} 之前注册）

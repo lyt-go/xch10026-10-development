@@ -19,7 +19,11 @@ class StratumLayerService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """提交复核前，需要当前钻孔的钻探日志已审阅。"""
         if action != "提交复核":
@@ -32,7 +36,11 @@ class StratumLayerService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """当标记争议时，联动将所属钻孔标记为异常。"""
         if action == "标记争议":

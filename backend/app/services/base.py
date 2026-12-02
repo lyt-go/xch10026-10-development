@@ -142,6 +142,8 @@ class BaseModuleService:
     ACTION_RULES: dict[str, str] = {}
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
+    # 登记新记录时允许随请求附带的扩展字段（默认只收 LIST_FIELDS）。
+    EXTRA_FIELDS: list[str] = []
 
     # ------------ 基础 CRUD ------------
 
@@ -173,11 +175,15 @@ class BaseModuleService:
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
 
-    def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def create_entry(
+        self, values: dict[str, Any], remark: str | None = None
+    ) -> tuple[dict[str, Any] | None, list[str]]:
         with store.edit(self.MODULE):
-            return self._create_entry(values)
+            return self._create_entry(values, remark=remark)
 
-    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def _create_entry(
+        self, values: dict[str, Any], remark: str | None = None
+    ) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [
             field for field in self.REQUIRED_FIELDS
             if not str(values.get(field) or "").strip()
@@ -195,20 +201,38 @@ class BaseModuleService:
         if equip_err:
             return None, [equip_err]
 
-        rows = store.rows(self.MODULE)
-        entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
+        # 领域层附加校验（子类覆盖）
+        values_err = self._validate_create_values(values)
+        if values_err:
+            return None, [values_err]
+
+        entry = {"id": store.next_id(self.MODULE)}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
+        for field in self.EXTRA_FIELDS:
+            entry[field] = values.get(field)
+        if remark:
+            entry["登记备注"] = remark
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
         entry["abnormal"] = False
-        rows.append(entry)
+        self._after_create(entry, values)
+        store.append(self.MODULE, entry)
         return entry, []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(
+        self, entry_id: int, action: str, values: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        values = values or {}
         with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+            return self._run_action(entry_id, action, values)
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self,
+        entry_id: int,
+        action: str,
+        values: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
+        values = values or {}
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
@@ -217,7 +241,7 @@ class BaseModuleService:
             return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
 
         # 跨模块操作前约束检查
-        constraint_err = self._check_cross_constraint(entry, action, target)
+        constraint_err = self._check_cross_constraint(entry, action, target, values)
         if constraint_err:
             return None, constraint_err
 
@@ -237,9 +261,24 @@ class BaseModuleService:
         entry["abnormal"] = action in self.NEGATIVE_ACTIONS
 
         # 动作后副作用：联动上一级模块状态
-        self._propagate_status_change(entry, action, target)
+        self._propagate_status_change(entry, action, target, values)
 
         return entry, f"{self.ENTITY}已{action}"
+
+    # ------------ 领域层钩子（子类可覆盖） ------------
+
+    def _validate_create_values(self, values: dict[str, Any]) -> str | None:
+        """登记新记录前的领域校验，返回错误码或 None。"""
+        return None
+
+    def _after_create(self, entry: dict[str, Any], values: dict[str, Any]) -> None:
+        """登记成功后的领域副作用。"""
+
+    def result_detail(
+        self, entry: dict[str, Any] | None, action: str, values: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """动作回执里补充给调用方的结构化信息，默认没有。"""
+        return None
 
     # ------------ 跨模块引用验证 ------------
 
@@ -279,7 +318,7 @@ class BaseModuleService:
         return None
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self, entry: dict[str, Any], action: str, target: str, values: dict[str, Any]
     ) -> str | None:
         """操作前跨模块约束检查。
 
@@ -289,7 +328,11 @@ class BaseModuleService:
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """动作完成后级联更新关联模块状态。"""
         pass

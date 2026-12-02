@@ -19,6 +19,8 @@ from app.services.parameter_stat import ParameterStatService
 from app.services.survey_report import SurveyReportService
 from app.services.quality_check import QualityCheckService
 from app.services.equipment_calib import EquipmentCalibService
+from app.services.equipment_handover import EquipmentHandoverService
+from app.services.calib_register import CalibRegisterService
 from app.services.data_archive import DataArchiveService
 
 SERVICES: dict[str, BaseModuleService] = {
@@ -39,9 +41,18 @@ SERVICES: dict[str, BaseModuleService] = {
     "survey_report": SurveyReportService(),
     "quality_check": QualityCheckService(),
     "equipment_calib": EquipmentCalibService(),
+    "equipment_handover": EquipmentHandoverService(),
+    "calib_register": CalibRegisterService(),
     "data_archive": DataArchiveService(),
 }
 
 
+MODULE_ALIASES: dict[str, str] = {
+    # 现场常把「交接」与「移交」混用，接口都落到同一领域服务。
+    "equipment_handover": "equipment_handover",
+    "calib_register": "calib_register",
+}
+
+
 def service_for(module: str) -> BaseModuleService | None:
-    return SERVICES.get(module)
+    return SERVICES.get(MODULE_ALIASES.get(module, module))

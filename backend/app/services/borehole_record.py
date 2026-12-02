@@ -25,7 +25,11 @@ class BoreholeRecordService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """终孔前必须确保该钻孔的地层已完成划分、土样采集已完成、原位测试已完成。"""
         if action != "确认终孔":

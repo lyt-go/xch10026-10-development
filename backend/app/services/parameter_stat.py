@@ -19,7 +19,11 @@ class ParameterStatService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """提交统计前必须确保有试验数据或地层数据可统计。"""
         if action == "提交统计":

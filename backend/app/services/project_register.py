@@ -19,7 +19,11 @@ class ProjectRegisterService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """结题归档时检查下游模块是否全部完成。"""
         if action != "结题归档":

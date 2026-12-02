@@ -19,6 +19,11 @@ export type ModuleMeta = {
   actionTargets: Record<string, string>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
   metrics: string[]
+  // 记录详情里附加的接入字段与动作参数（可选，仅新模块用）
+  detailMode?: 'default' | 'visa' | 'handover' | 'seismic'
+  registerField?: boolean
+  createExtras?: { key: string; label: string; placeholder?: string }[]
+  detailActions?: Record<string, { key: string; label: string; placeholder?: string }[]>
 }
 
 export type PageResult = {
@@ -31,6 +36,8 @@ export type PageResult = {
 export type ActionResult = {
   ok: boolean
   message: string
+  entry?: EntryRow | null
+  detail?: Record<string, any> | null
 }
 
 export type OverviewResult = {

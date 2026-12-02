@@ -19,7 +19,11 @@ class SurveyReportService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """发布前需检查关联项目的所有模块数据是否完备。"""
         if action != "批准发布":

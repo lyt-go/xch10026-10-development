@@ -19,7 +19,11 @@ class DataArchiveService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """确认归档前需质量审查已通过。"""
         if action == "确认归档":
@@ -34,7 +38,11 @@ class DataArchiveService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """已归档后，将关联的勘察项目状态标记为已结题。"""
         if action in ("确认归档", "执行备份"):

@@ -158,7 +158,67 @@
             </span>
           </div>
         </div>
-        <button class="btn" type="button" @click="selectedRow = null; rowCrossChain = null">关闭</button>
+
+        <!-- 动作参数：接管复核 / 复测 / 接续 / 处理原测线 -->
+        <div v-for="(fields, action) in detailActions" :key="action" class="action-form">
+          <h4>{{ action }}</h4>
+          <label v-for="field in fields" :key="field.key" class="create-field">
+            <span>{{ field.label }}</span>
+            <input v-model="formFor(action)[field.key]" :data-testid="`action-${action}-${field.key}`" :placeholder="field.placeholder" />
+          </label>
+          <button class="btn accent" type="button" :data-testid="`detail-action-${action}`" @click="runAction(action, selectedRow)">
+            执行{{ action }}
+          </button>
+        </div>
+
+        <!-- 签证详情：关联移交单、签发簿，实际经办人与适用设备 -->
+        <div v-if="visaTrace" class="detail-chain" data-testid="visa-trace">
+          <h4>签证详情</h4>
+          <div class="detail-grid">
+            <div class="detail-field"><label>签证编号</label><span>{{ visaTrace.visa_no || '—' }}</span></div>
+            <div class="detail-field"><label>状态 / 生效</label><span>{{ visaTrace.status }} / {{ visaTrace.effective ? '已生效' : '未生效' }}</span></div>
+            <div class="detail-field"><label>适用设备</label><span>{{ visaTrace['适用设备'] || '—' }}</span></div>
+            <div class="detail-field"><label>测次 / 测线</label><span>{{ visaTrace.test_point || '—' }} / {{ visaTrace['测线编号'] || '—' }}</span></div>
+            <div class="detail-field"><label>实际经办人</label><span>{{ visaTrace['经办人'] || '—' }}</span></div>
+            <div class="detail-field"><label>签发机构</label><span>{{ visaTrace.issued_org || visaTrace.issuing_book || '—' }}</span></div>
+            <div class="detail-field"><label>归属机构 / 状态</label><span>{{ visaTrace['归属机构'] || '—' }} / {{ visaTrace['归属状态'] || '—' }}</span></div>
+            <div class="detail-field"><label>关联移交单</label><span>{{ visaTrace.handover_no || '—' }}（{{ visaTrace.handover_status || '—' }}）</span></div>
+            <div class="detail-field"><label>见证读数已核</label><span>{{ visaTrace.witness_readings_verified ? '是' : '否' }}</span></div>
+          </div>
+          <div v-if="visaTrace.recalib_reason" class="hint-text">待复测原因：{{ visaTrace.recalib_reason }}</div>
+          <div v-if="visaTrace.superseded" class="hint-text">该证已被 {{ visaTrace.superseded_by }} 取代，仅留档回查。</div>
+          <h4>签发簿记录</h4>
+          <ul class="trace-list">
+            <li v-for="reg in visaTrace.register_traces" :key="reg.id" :data-testid="`register-${reg.id}`">
+              [{{ reg['签发簿'] }}] {{ reg['登记类型'] }} · 经办人 {{ reg['经办人'] || '—' }} · {{ reg['生效'] ? '已生效' : '未生效' }}
+            </li>
+          </ul>
+        </div>
+
+        <!-- 移交单详情：签证、剩余工作、处理回执 -->
+        <div v-if="handoverTrace" class="detail-chain" data-testid="handover-trace">
+          <h4>接续结果</h4>
+          <div class="detail-grid">
+            <div class="detail-field"><label>签证</label><span>{{ handoverTrace.visa_no || '—' }}（{{ handoverTrace.visa_status || '—' }}）</span></div>
+            <div class="detail-field"><label>剩余工作</label><span>{{ handoverTrace.remaining_work || '无' }}</span></div>
+          </div>
+          <div v-if="handoverTrace.processing" class="hint-text">
+            原测线处理：{{ handoverTrace.processing.processed ? '已处理' : '未处理' }}
+            <span v-if="handoverTrace.processing.remaining_work">；{{ handoverTrace.processing.remaining_work }}</span>
+          </div>
+        </div>
+
+        <div v-if="lastResult" class="result-box" :class="lastResult.ok ? 'ok' : 'fail'" data-testid="last-result">
+          <strong>{{ lastResult.ok ? '已执行' : '未执行' }}：</strong>{{ lastResult.message }}
+          <div v-if="lastResult.detail" class="result-detail">
+            <div v-if="lastResult.detail.visa_no">签证号：{{ lastResult.detail.visa_no }}</div>
+            <div v-if="lastResult.detail.visa_status">签证状态：{{ lastResult.detail.visa_status }}</div>
+            <div v-if="lastResult.detail.remaining_work">剩余工作：{{ lastResult.detail.remaining_work }}</div>
+            <div v-if="lastResult.detail.processing">原测线：{{ lastResult.detail.processing.processed ? '已处理' : '未处理' }}</div>
+          </div>
+        </div>
+
+        <button class="btn" type="button" @click="selectedRow = null; rowCrossChain = null; visaTrace = null; handoverTrace = null; lastResult = null">关闭</button>
       </div>
     </div>
 
@@ -169,6 +229,10 @@
           <span>{{ field }}</span>
           <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
         </label>
+        <label v-for="extra in createExtras" :key="extra.key" class="create-field">
+          <span>{{ extra.label }}</span>
+          <input v-model="createValues[extra.key]" :data-testid="`create-${extra.key}`" :placeholder="extra.placeholder" />
+        </label>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
           <button class="btn primary" data-testid="submit-create" type="submit" :disabled="creating">
@@ -177,6 +241,25 @@
         </div>
       </form>
     </div>
+
+    <!-- 旧证回查：按签证号查实际经办人与适用设备 -->
+    <div v-if="meta.key === 'equipment_handover'" class="dashboard-section" data-testid="old-visa">
+      <h3>已办结旧证回查</h3>
+      <div class="filter-bar">
+        <label class="filter-item">
+          <span>签证编号</span>
+          <input v-model="oldVisaNo" data-testid="old-visa-input" placeholder="如 V-D6-01" />
+        </label>
+        <button class="btn" type="button" data-testid="old-visa-query" @click="lookupOldVisa">回查</button>
+      </div>
+      <div v-if="oldVisaTrace" class="detail-grid">
+        <div class="detail-field"><label>实际经办人</label><span>{{ oldVisaTrace['实际经办人'] || '—' }}</span></div>
+        <div class="detail-field"><label>经办机构</label><span>{{ oldVisaTrace['经办机构'] || '—' }}</span></div>
+        <div class="detail-field"><label>适用设备</label><span>{{ oldVisaTrace['适用设备'] || '—' }}</span></div>
+        <div class="detail-field"><label>状态</label><span>{{ oldVisaTrace.status }}{{ oldVisaTrace.superseded ? '（已被 ' + oldVisaTrace.superseded_by + ' 取代）' : '' }}</span></div>
+      </div>
+    </div>
+
 
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
@@ -193,13 +276,14 @@ const props = defineProps<{ moduleKey: string }>()
 const moduleKeyRef = toRef(props, 'moduleKey')
 
 const {
-  meta, rows, total, errorMessage, filters, filterFields,
-  showCreate, creating, createValues, showCrossFeatures,
-  crossSummary, selectedRow, rowCrossChain,
+  meta, rows, total, errorMessage, lastMessage, lastResult, filters, filterFields,
+  showCreate, creating, createValues, createExtras, detailActions, actionForms,
+  visaTrace, handoverTrace, oldVisaNo, oldVisaTrace,
+  showCrossFeatures, crossSummary, selectedRow, rowCrossChain,
   stats, statusSummary, boreholeProgress, stratumVisualData,
   testLinkageData, statusBadge,
-  resetFilters, exportRows, openCreate, submitCreate,
-  runAction, loadCrossSummary, rowClick,
+  resetFilters, exportRows, openCreate, submitCreate, formFor, runAction,
+  loadCrossSummary, rowClick, lookupOldVisa, reload,
 } = useWorkbench(moduleKeyRef)
 </script>
 
@@ -260,4 +344,14 @@ const {
 .badge-active { color: #1e40af; font-weight: 600; }
 .badge-progress { color: #047857; font-weight: 600; }
 .badge-done { color: #6b7280; }
+
+.action-form { margin: 10px 0; padding: 10px; background: #fefce8; border: 1px solid #fde68a; border-radius: 6px; }
+.action-form h4 { margin: 0 0 8px; font-size: 13px; color: #854d0e; }
+.trace-list { margin: 6px 0; padding-left: 16px; font-size: 12px; color: #374151; }
+.trace-list li { margin: 2px 0; }
+.hint-text { font-size: 12px; color: #92400e; margin: 6px 0; }
+.result-box { margin: 12px 0; padding: 10px; border-radius: 6px; font-size: 13px; }
+.result-box.ok { background: #dcfce7; border: 1px solid #86efac; color: #166534; }
+.result-box.fail { background: #fee2e2; border: 1px solid #fca5a5; color: #991b1b; }
+.result-detail { margin-top: 6px; font-size: 12px; line-height: 1.6; }
 </style>

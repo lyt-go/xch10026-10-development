@@ -14,7 +14,15 @@ class Store:
     def __init__(self):
         self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.active = ContextVar("workbench_transaction", default=None)
+        # 事务上下文可以嵌套（例如移交单动作里同时改标定签证和物探测线），
+        # 所有层的暂存都挂到最外层这次 BEGIN IMMEDIATE 上，退出时统一提交/回滚。
+        self.pending: ContextVar[dict[str, list] | None] = ContextVar(
+            "workbench_pending_modules", default=None
+        )
+        # 事务里复用同一条 sqlite 连接（同线程、显式关闭），避免并发写互相看不到暂存。
+        self._conn: ContextVar[sqlite3.Connection | None] = ContextVar(
+            "workbench_transaction_connection", default=None
+        )
         with closing(self.connect()) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
@@ -32,21 +40,37 @@ class Store:
 
     @contextmanager
     def edit(self, module):
-        with closing(self.connect()) as db, db:
+        pending = self.pending.get()
+        if pending is not None:
+            # 已在事务内：并入外层事务，不单独开库、不提前提交。
+            # 不在这里预置空列表——模块记录在首次 rows() 时才按需加载，
+            # 否则会把未改动的模块误当成「空记录」写回。
+            yield
+            return
+        db = self.connect()
+        token = self._conn.set(db)
+        try:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            pending = {module: self.read(db, module)}
+            pending_token = self.pending.set(pending)
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                for name, records in pending.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), name),
+                    )
+                db.commit()
             finally:
-                self.active.reset(token)
+                self.pending.reset(pending_token)
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+            self._conn.reset(token)
 
-    @staticmethod
-    def read(db, module):
+    def read(self, db, module):
         row = db.execute(
             "SELECT records FROM modules WHERE name=?", (module,)
         ).fetchone()
@@ -56,15 +80,29 @@ class Store:
         return sorted(SEED_ROWS)
 
     def rows(self, module):
-        active = self.active.get()
-        if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+        pending = self.pending.get()
+        if pending is not None:
+            # 事务内：先看本事务已暂存的记录，再回落到同一条连接上的原始快照，
+            # 保证同一事务里先改后读能读到最新值。
+            if module in pending:
+                return pending[module]
+            records = self.read(self._conn.get(), module)
+            pending[module] = records
+            return records
         with closing(self.connect()) as db:
             return self.read(db, module)
 
     def find(self, module, entry_id):
         return next((row for row in self.rows(module) if row["id"] == entry_id), None)
+
+    def append(self, module, entry):
+        """把新记录写进当前事务（新建记录只在事务内可见，退出时随事务一起提交）。"""
+        self.rows(module).append(entry)
+        return entry
+
+    def next_id(self, module):
+        rows = self.rows(module)
+        return max((int(row.get("id", 0)) for row in rows), default=0) + 1
 
     def overview(self):
         with closing(self.connect()) as db:

@@ -19,7 +19,11 @@ class DrillingLogService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """提交日志前钻孔须已开钻；审阅通过前须检查钻进异常。"""
         if action == "提交日志":

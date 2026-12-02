@@ -19,7 +19,11 @@ class LabTestService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """开始试验前：样品必须已送检，设备标定须有效。"""
         if action == "开始试验":
@@ -43,7 +47,11 @@ class LabTestService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """提交报告后联动更新土样状态为检测完成。"""
         if action == "提交报告":

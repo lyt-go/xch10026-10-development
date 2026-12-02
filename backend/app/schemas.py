@@ -19,6 +19,8 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    # 供调用方继续操作的附加回执（例如待复测时应返回的原签证号与剩余工作）。
+    detail: dict[str, Any] | None = None
 
 
 class EntryPayload(BaseModel):
@@ -29,3 +31,4 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    values: dict[str, Any] = Field(default_factory=dict)

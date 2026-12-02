@@ -19,7 +19,11 @@ class BearingCapacityService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """开始分析前：必须有对应的原位测试数据且至少已完成。"""
         if action == "开始分析":
@@ -40,7 +44,11 @@ class BearingCapacityService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """复核通过后，将分析结果关联到该测试钻孔的数据归档。"""
         if action == "复核通过":

@@ -19,7 +19,11 @@ class QualityCheckService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """签署意见前需填写审查结论。"""
         if action == "签署意见":
@@ -28,7 +32,11 @@ class QualityCheckService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """退回整改时，将被审查模块的数据标记为异常待修正。"""
         if action != "退回整改":

@@ -19,7 +19,11 @@ class SoilSampleService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """送检前必须确保对应钻孔已钻进（不再是待开孔状态）；
            确认结果前必须有对应的实验室试验记录。"""
@@ -40,7 +44,11 @@ class SoilSampleService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """送检登记时，将关联的实验室试验推进为"待试验"。"""
         if action == "送检登记":

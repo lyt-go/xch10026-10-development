@@ -38,11 +38,24 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  values: Record<string, unknown> = {},
 ): Promise<ActionResult> {
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, values }),
   })
+  return await response.json()
+}
+
+export async function fetchVisaTrace(entryId: number): Promise<any> {
+  const response = await request(`/api/equipment_calib/${entryId}/visa-trace`)
+  if (!response.ok) throw new Error('签证详情读取失败')
+  return await response.json()
+}
+
+export async function fetchOldVisaTrace(visaNo: string): Promise<any> {
+  const response = await request(`/api/equipment_handover/old-visa/${encodeURIComponent(visaNo)}`)
+  if (!response.ok) throw new Error('旧证回查失败')
   return await response.json()
 }
 

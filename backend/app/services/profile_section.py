@@ -19,7 +19,11 @@ class ProfileSectionService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """开始编绘前需确保有地层数据可用。"""
         if action == "开始编绘":

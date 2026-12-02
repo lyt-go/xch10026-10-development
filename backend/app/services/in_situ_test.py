@@ -19,7 +19,11 @@ class InSituTestService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """开始测试前钻孔须已钻进；记录数据前设备须已标定。"""
         if action == "开始测试":
@@ -41,7 +45,11 @@ class InSituTestService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """标记异常时，联动将钻孔标记为异常。"""
         if action == "标记异常":

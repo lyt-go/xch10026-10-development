@@ -19,7 +19,11 @@ class GroundwaterObsService(BaseModuleService):
     NEGATIVE_ACTIONS = []
 
     def _check_cross_constraint(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any],
     ) -> str | None:
         """确认记录前钻孔须已钻进。"""
         if action == "确认记录":
@@ -33,7 +37,11 @@ class GroundwaterObsService(BaseModuleService):
         return None
 
     def _propagate_status_change(
-        self, entry: dict[str, Any], action: str, target: str
+        self,
+        entry: dict[str, Any],
+        action: str,
+        target: str,
+        values: dict[str, Any] | None = None,
     ) -> None:
         """标记异常水位时联动钻孔异常标记。"""
         if action == "标记异常":
